@@ -138,3 +138,23 @@ def test_coverage_matching_and_sidecar_context(logic):
     assert r["summary"]["matched_by"] == {"name": 1, "suffix": 1, "ip": 1}
     assert [m["name"] for m in r["missing"]] == ["inform1"] and r["missing"][0]["sidecar"] == "missing"
     assert r["unknown_sources"] == [{"source": "stranger", "messages": 40}]
+
+
+def test_job_in_flight_ignores_stale(logic):
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime(2026, 12, 8, 12, tzinfo=timezone.utc)
+    assert logic.job_in_flight("running", now - timedelta(minutes=2), now) is True
+    assert logic.job_in_flight("pending", now - timedelta(minutes=11), now) is False
+    assert logic.job_in_flight("completed", now, now) is False
+
+
+def test_resolve_assignment_clears_dangling(logic):
+    # assigned object deleted, no new match -> cleared, so it counts as unmatched
+    assert logic.resolve_assignment(("vm", 5), None, current_exists=False) == (None, "cleared")
+    # live assignment, no match -> kept
+    assert logic.resolve_assignment(("vm", 5), None, current_exists=True) == (("vm", 5), "kept")
+    # different match -> reassigned; same match -> unchanged
+    assert logic.resolve_assignment(("vm", 5), ("vm", 6), current_exists=False) == (("vm", 6), "reassigned")
+    assert logic.resolve_assignment(("vm", 5), ("vm", 5), current_exists=True) == (("vm", 5), None)
+    assert logic.resolve_assignment(None, None, current_exists=False) == (None, None)

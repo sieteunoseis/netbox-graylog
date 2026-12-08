@@ -183,3 +183,24 @@ def compute_coverage(sources, remote_ips, objs, sidecar_states, known_objs=None)
         "missing": missing,
         "unknown_sources": unknown,
     }
+
+
+IN_FLIGHT_STATUSES = ("pending", "running")
+STALE_JOB_AGE = timedelta(minutes=10)  # 2x NetBox's default RQ job timeout (300s)
+
+
+def job_in_flight(status, created, now, max_age=STALE_JOB_AGE):
+    """A pending/running job counts as in flight only while younger than max_age (dead workers leave it stuck)."""
+    return status in IN_FLIGHT_STATUSES and created is not None and now - created < max_age
+
+
+def resolve_assignment(current, match, current_exists):
+    """Decide a sidecar's (kind, id) assignment. Returns (new, change) with change in
+    None / "reassigned" / "cleared" / "kept" (live assignment kept although matching found nothing)."""
+    if match is not None:
+        return match, (None if match == current else "reassigned")
+    if current is None:
+        return None, None
+    if not current_exists:
+        return None, "cleared"
+    return current, "kept"

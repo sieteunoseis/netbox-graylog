@@ -15,7 +15,7 @@ from django.test import RequestFactory
 from django.utils import timezone
 
 from .graylog_client import GraylogAPIError, GraylogClient
-from .logic import index_objects, match_object, missing_transitions, parse_sidecar
+from .logic import index_objects, match_object, missing_transitions, parse_sidecar, resolve_assignment
 
 logger = logging.getLogger(__name__)
 
@@ -141,11 +141,21 @@ def sync_sidecars(user=None, client=None, log=logger):
     parsed = {p["node_id"]: p for p in (parse_sidecar(r, collector_names, config_names) for r in rows) if p["node_id"]}
     log.info(f"Graylog returned {len(parsed)} sidecars")
 
-    by_name, by_ip = index_objects(netbox_objects())
+    objs = netbox_objects()
+    live = {(o["kind"], o["id"]) for o in objs}
+    by_name, by_ip = index_objects(objs)
     cts = _content_types()
     ct_kind = {ct.pk: kind for kind, ct in cts.items()}
     now = timezone.now()
-    counts = {"created": 0, "status_changed": 0, "back": 0, "reassigned": 0, "kept_manual": 0, "newly_missing": 0}
+    counts = {
+        "created": 0,
+        "status_changed": 0,
+        "back": 0,
+        "reassigned": 0,
+        "cleared": 0,
+        "kept_unmatched": 0,
+        "newly_missing": 0,
+    }
 
     with transaction.atomic(), tracking(sync_user(user)):
         existing = {s.node_id: s for s in GraylogSidecar.objects.all()}
@@ -183,9 +193,12 @@ def sync_sidecars(user=None, client=None, log=logger):
                 if obj.assigned_object_id is not None
                 else None
             )
-            reassign = match is not None and match != current
-            if match is None and current is not None:
-                counts["kept_manual"] += 1
+            new_assignment, assign_change = resolve_assignment(
+                current, match, current_exists=current is not None and current in live
+            )
+            if assign_change == "kept":
+                counts["kept_unmatched"] += 1
+            reassign = assign_change in ("reassigned", "cleared")
             status_changed = obj.status != p["status"]
             version_changed = obj.sidecar_version != p["sidecar_version"]
             is_back = node_id in back
@@ -193,9 +206,10 @@ def sync_sidecars(user=None, client=None, log=logger):
             if reassign or status_changed or version_changed or is_back:
                 obj.snapshot()
                 if reassign:
-                    obj.assigned_object_type = cts[match[0]]
-                    obj.assigned_object_id = match[1]
-                    counts["reassigned"] += 1
+                    obj.assigned_object_type = cts[new_assignment[0]] if new_assignment else None
+                    obj.assigned_object_id = new_assignment[1] if new_assignment else None
+                    counts[assign_change] += 1
+                    log.info(f"{obj.node_name}: assignment {current} -> {new_assignment} ({assign_change})")
                 if status_changed:
                     log.info(f"{obj.node_name}: {obj.status} -> {p['status']}")
                     counts["status_changed"] += 1

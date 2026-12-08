@@ -12,6 +12,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMix
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.template.loader import render_to_string
+from django.utils import timezone
 from django.views import View
 from netbox.views import generic
 from utilities.views import ViewTab, register_model_view
@@ -19,6 +20,7 @@ from virtualization.models import VirtualMachine
 
 from .forms import GraylogSettingsForm
 from .graylog_client import get_client
+from .logic import job_in_flight
 
 # Tab order on object pages; override with PLUGINS_CONFIG["netbox_graylog"]["tab_weight"]
 TAB_WEIGHT = settings.PLUGINS_CONFIG.get("netbox_graylog", {}).get("tab_weight", 9004)
@@ -420,9 +422,11 @@ class GraylogJobsView(LoginRequiredMixin, PermissionRequiredMixin, View):
             names[name] = key
             jobs = Job.objects.filter(name=name, object_id__isnull=True)
             last = jobs.exclude(status=JobStatusChoices.STATUS_SCHEDULED).order_by("-created").first()
-            in_flight = jobs.filter(
-                status__in=(JobStatusChoices.STATUS_PENDING, JobStatusChoices.STATUS_RUNNING)
-            ).exists()
+            now = timezone.now()
+            in_flight = any(
+                job_in_flight(j.status, j.created, now)
+                for j in jobs.filter(status__in=(JobStatusChoices.STATUS_PENDING, JobStatusChoices.STATUS_RUNNING))
+            )
             active = active or in_flight
             blocks.append(
                 {
@@ -470,11 +474,19 @@ class RunJobNowView(LoginRequiredMixin, PermissionRequiredMixin, View):
             messages.error(request, f"Unknown job: {job}")
             return redirect("plugins:netbox_graylog:jobs")
         job_cls = _job_classes()[job][0]
-        queued = Job.objects.filter(
-            name=job_cls.name,
-            object_id__isnull=True,
-            status__in=(JobStatusChoices.STATUS_PENDING, JobStatusChoices.STATUS_RUNNING),
-        ).first()
+        now = timezone.now()
+        queued = next(
+            (
+                j
+                for j in Job.objects.filter(
+                    name=job_cls.name,
+                    object_id__isnull=True,
+                    status__in=(JobStatusChoices.STATUS_PENDING, JobStatusChoices.STATUS_RUNNING),
+                ).order_by("-created")
+                if job_in_flight(j.status, j.created, now)
+            ),
+            None,
+        )
         if queued:
             messages.info(request, f"{job_cls.name} is already {queued.status} (job #{queued.pk}).")
         else:
