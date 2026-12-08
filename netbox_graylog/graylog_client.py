@@ -13,6 +13,14 @@ from django.core.cache import cache
 logger = logging.getLogger(__name__)
 
 
+class GraylogAPIError(Exception):
+    """Raised by the sidecar/aggregate methods so background jobs fail visibly."""
+
+    def __init__(self, message, status_code=None):
+        super().__init__(message)
+        self.status_code = status_code
+
+
 class GraylogClient:
     """Client for interacting with Graylog API."""
 
@@ -35,6 +43,74 @@ class GraylogClient:
             "Accept": "application/json",
             "X-Requested-By": "NetBox-Graylog-Plugin",
         }
+
+    # --- Raising API helpers (sidecar sync / coverage check) ---------------
+
+    def _request(self, method, path, *, json=None, timeout=None):
+        """Call the Graylog API and return parsed JSON, raising GraylogAPIError on failure."""
+        if not self.api_token:
+            raise GraylogAPIError("Graylog API token not configured")
+        url = f"{self.base_url.rstrip('/')}{path}"
+        headers = self._get_headers()
+        if json is not None:
+            headers["Content-Type"] = "application/json"
+        try:
+            response = requests.request(
+                method,
+                url,
+                auth=self._get_auth(),
+                headers=headers,
+                json=json,
+                timeout=timeout or self.timeout,
+            )
+        except requests.Timeout as e:
+            raise GraylogAPIError(f"Graylog request timed out: {path}") from e
+        except requests.RequestException as e:
+            raise GraylogAPIError(f"Graylog request failed for {path}: {e}") from e
+        if response.status_code in (401, 403):
+            raise GraylogAPIError(
+                f"Graylog token lacks permission for {path} (HTTP {response.status_code}); "
+                "sidecar sync needs sidecars:read",
+                status_code=response.status_code,
+            )
+        if not response.ok:
+            raise GraylogAPIError(
+                f"Graylog API error for {path}: HTTP {response.status_code} {response.text[:300]}",
+                status_code=response.status_code,
+            )
+        try:
+            return response.json()
+        except ValueError as e:
+            raise GraylogAPIError(f"Graylog returned invalid JSON for {path}") from e
+
+    def get_sidecars(self):
+        """All sidecars Graylog knows about (GET /api/sidecars/all)."""
+        return self._request("GET", "/api/sidecars/all").get("sidecars") or []
+
+    def get_collector_names(self):
+        """Collector id -> name."""
+        data = self._request("GET", "/api/sidecar/collectors")
+        return {c["id"]: c.get("name") or c["id"] for c in data.get("collectors") or [] if c.get("id")}
+
+    def get_configuration_names(self):
+        """Sidecar configuration id -> name."""
+        data = self._request("GET", "/api/sidecar/configurations?per_page=500")
+        return {c["id"]: c.get("name") or c["id"] for c in data.get("configurations") or [] if c.get("id")}
+
+    def aggregate_terms(self, field, frm, to, limit=10000, timeout=75):
+        """Message counts per value of `field` over an absolute window: {value: count}."""
+        body = {
+            "query": "*",
+            "timerange": {"type": "absolute", "from": frm.isoformat(), "to": to.isoformat()},
+            "group_by": [{"field": field, "limit": limit}],
+            "metrics": [{"function": "count"}],
+        }
+        data = self._request("POST", "/api/search/aggregate", json=body, timeout=timeout)
+        out = {}
+        for row in data.get("datarows") or []:
+            if len(row) >= 2 and row[0] not in (None, ""):
+                out[str(row[0])] = out.get(str(row[0]), 0) + int(row[1] or 0)
+        return out
 
     def search_logs(self, query, time_range=None, limit=None, fields=None):
         """
