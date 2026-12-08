@@ -1,7 +1,7 @@
 """List, detail and delete views of Graylog sidecars (rows come from the sync only: no add/edit)."""
 
 from django.conf import settings
-from netbox.object_actions import BulkDelete, BulkExport
+from netbox.object_actions import BulkDelete, BulkExport, DeleteObject
 from netbox.views import generic
 from utilities.views import register_model_view
 
@@ -33,6 +33,7 @@ class GraylogSidecarListView(generic.ObjectListView):
 @register_model_view(GraylogSidecar)
 class GraylogSidecarView(generic.ObjectView):
     queryset = GraylogSidecar.objects.all()
+    actions = (DeleteObject,)  # no edit/clone: rows come from the sync
 
     def get_extra_context(self, request, instance):
         return {"graylog_sidecars_url": graylog_sidecars_url()}

@@ -20,6 +20,7 @@ class GraylogSidecarTable(NetBoxTable):
     last_seen = columns.DateTimeColumn()
     missing_since = columns.DateTimeColumn()
     tags = columns.TagColumn(url_name="plugins:netbox_graylog:graylogsidecar_list")
+    actions = columns.ActionsColumn(actions=("delete", "changelog"))  # no edit view: rows come from the sync
 
     class Meta(NetBoxTable.Meta):
         model = GraylogSidecar
