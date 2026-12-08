@@ -1,0 +1,80 @@
+{% extends 'generic/_base.html' %}
+{% load helpers %}
+
+{% block head %}
+{{ block.super }}
+{% if auto_refresh %}<meta http-equiv="refresh" content="5">{% endif %}
+{% endblock %}
+
+{% block title %}Graylog Jobs{% endblock %}
+
+{% block content %}
+<div class="row">
+{% for b in blocks %}
+    <div class="col col-12 col-xl-6">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h2 class="card-title mb-0">{{ b.name }}</h2>
+                {% if can_run %}
+                <form method="post" action="{% url 'plugins:netbox_graylog:run_job' job=b.key %}" class="d-inline">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-primary"{% if b.in_flight %} disabled{% endif %}>
+                        <i class="mdi mdi-play"></i> {{ b.button }}
+                    </button>
+                </form>
+                {% endif %}
+            </div>
+            <div class="card-body">
+                <p class="mb-2 text-muted">
+                    {% if b.interval %}Schedule: every {{ b.interval }} min{% else %}Schedule: manual only{% endif %}
+                    &middot; Next run: {% if b.next_run %}{{ b.next_run.scheduled|isodatetime }}{% else %}&mdash;{% endif %}
+                    {% if b.key == "coverage" %}&middot; <a href="{% url 'plugins:netbox_graylog:coverage' %}">Coverage results</a>{% else %}&middot; <a href="{% url 'plugins:netbox_graylog:graylogsidecar_list' %}">Sidecars</a>{% endif %}
+                </p>
+                {% if b.last %}
+                <p class="mb-1">
+                    Last run: {% include 'netbox_graylog/inc/job_status_badge.html' with job=b.last %}
+                    <a href="{{ b.last.get_absolute_url }}">#{{ b.last.pk }}</a>
+                    {% if b.last.started %}{{ b.last.started|isodatetime }}{% else %}{{ b.last.created|isodatetime }}{% endif %}
+                    {% if b.last.completed %}&rarr; {{ b.last.completed|isodatetime }} ({{ b.last.duration }}){% endif %}
+                    {% if b.last.user %}&middot; by {{ b.last.user }}{% endif %}
+                </p>
+                {% if b.summary %}<p class="mb-1">{{ b.summary }}</p>{% endif %}
+                {% if b.key == "sidecars" and b.last.data %}
+                <p class="mb-1 small text-muted">created {{ b.last.data.created|default:0 }} &middot; status changes {{ b.last.data.status_changed|default:0 }} &middot; back {{ b.last.data.back|default:0 }} &middot; newly missing {{ b.last.data.newly_missing|default:0 }}</p>
+                {% endif %}
+                {% if b.last.error %}
+                <div class="alert alert-danger mt-2 mb-0"><i class="mdi mdi-alert"></i> {{ b.last.error }}</div>
+                {% endif %}
+                {% if b.errors %}
+                <div class="alert alert-warning mt-2 mb-0">{% for e in b.errors %}<div>{{ e }}</div>{% endfor %}</div>
+                {% endif %}
+                {% else %}
+                <p class="mb-0 text-muted">Never run.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+{% endfor %}
+</div>
+
+<div class="card">
+    <h2 class="card-header">Recent runs</h2>
+    {% if recent %}
+    <table class="table table-hover">
+        <thead><tr><th>Started</th><th>Job</th><th>Status</th><th>Duration</th><th>Summary</th><th>ID</th></tr></thead>
+        {% for j in recent %}
+        <tr>
+            <td>{% if j.started %}{{ j.started|isodatetime }}{% else %}{{ j.created|isodatetime }}{% endif %}</td>
+            <td>{{ j.name }}</td>
+            <td>{% include 'netbox_graylog/inc/job_status_badge.html' with job=j %}</td>
+            <td>{{ j.duration|default:"&mdash;" }}</td>
+            <td class="small">{{ j.summary|truncatechars:120 }}</td>
+            <td><a href="{{ j.get_absolute_url }}">#{{ j.pk }}</a></td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% else %}
+    <div class="card-body text-muted">No runs yet.</div>
+    {% endif %}
+</div>
+{% endblock %}

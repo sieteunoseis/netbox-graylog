@@ -371,3 +371,167 @@ if ENDPOINTS_PLUGIN_INSTALLED:
                     request=request,
                 )
             )
+
+
+# --- Graylog Jobs page, run-now, Coverage page --------------------------------
+
+JOB_KEYS = ("sidecars", "coverage")
+
+
+def _job_classes():
+    from .jobs import COVERAGE_CHECK_INTERVAL, SIDECAR_SYNC_INTERVAL, CoverageCheckJob, SidecarSyncJob
+
+    return {
+        "sidecars": (SidecarSyncJob, SIDECAR_SYNC_INTERVAL, "Sync now"),
+        "coverage": (CoverageCheckJob, COVERAGE_CHECK_INTERVAL, "Run check now"),
+    }
+
+
+def _summary_text(key, data):
+    """One-line summary of a job's stored data."""
+    if not isinstance(data, dict):
+        return ""
+    if key == "sidecars":
+        parts = [f"{data.get('total', 0)} sidecars"]
+        parts += [f"{data[s]} {s}" for s in ("running", "failing", "inactive", "stopped", "missing") if data.get(s)]
+        parts.append(f"{data.get('unmatched', 0)} unmatched")
+        return " · ".join(parts)
+    s = data.get("summary") or {}
+    text = (
+        f"{s.get('checked', 0)} checked · {s.get('missing', 0)} missing · {s.get('unknown_sources', 0)} unknown sources"
+    )
+    if s.get("failed_chunks"):
+        text += f" · {len(s['failed_chunks'])} failed chunk(s)"
+    return text
+
+
+class GraylogJobsView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """Status of the sidecar sync and coverage check jobs, with run-now buttons."""
+
+    permission_required = "netbox_graylog.view_graylogsidecar"
+
+    def get(self, request):
+        from core.choices import JobStatusChoices
+        from core.models import Job
+
+        blocks, names, active = [], {}, False
+        for key, (job_cls, interval, button) in _job_classes().items():
+            name = job_cls.name
+            names[name] = key
+            jobs = Job.objects.filter(name=name, object_id__isnull=True)
+            last = jobs.exclude(status=JobStatusChoices.STATUS_SCHEDULED).order_by("-created").first()
+            in_flight = jobs.filter(
+                status__in=(JobStatusChoices.STATUS_PENDING, JobStatusChoices.STATUS_RUNNING)
+            ).exists()
+            active = active or in_flight
+            blocks.append(
+                {
+                    "key": key,
+                    "name": name,
+                    "interval": interval,
+                    "button": button,
+                    "next_run": jobs.filter(status=JobStatusChoices.STATUS_SCHEDULED).order_by("scheduled").first(),
+                    "last": last,
+                    "summary": _summary_text(key, last.data) if last else "",
+                    "errors": (last.data or {}).get("errors") if last and isinstance(last.data, dict) else None,
+                    "in_flight": in_flight,
+                }
+            )
+        recent = list(
+            Job.objects.filter(name__in=names, object_id__isnull=True)
+            .exclude(status=JobStatusChoices.STATUS_SCHEDULED)
+            .order_by("-created")[:20]
+        )
+        for job in recent:
+            job.summary = job.error or _summary_text(names[job.name], job.data)
+        return render(
+            request,
+            "netbox_graylog/jobs.html",
+            {
+                "blocks": blocks,
+                "recent": recent,
+                "auto_refresh": active,
+                "can_run": request.user.has_perm("netbox_graylog.configure_graylog"),
+            },
+        )
+
+
+class RunJobNowView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """POST: enqueue a sidecar sync or coverage check now."""
+
+    permission_required = "netbox_graylog.configure_graylog"
+
+    def post(self, request, job):
+        from core.choices import JobStatusChoices
+        from core.models import Job
+        from django.shortcuts import redirect
+
+        if job not in JOB_KEYS:
+            messages.error(request, f"Unknown job: {job}")
+            return redirect("plugins:netbox_graylog:jobs")
+        job_cls = _job_classes()[job][0]
+        queued = Job.objects.filter(
+            name=job_cls.name,
+            object_id__isnull=True,
+            status__in=(JobStatusChoices.STATUS_PENDING, JobStatusChoices.STATUS_RUNNING),
+        ).first()
+        if queued:
+            messages.info(request, f"{job_cls.name} is already {queued.status} (job #{queued.pk}).")
+        else:
+            new = job_cls.enqueue(user=request.user)
+            messages.success(request, f"{job_cls.name} queued (job #{new.pk}).")
+        return redirect("plugins:netbox_graylog:jobs")
+
+
+class CoverageView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    """Latest completed coverage check: NetBox objects silent in Graylog, and Graylog sources unknown to NetBox."""
+
+    permission_required = "netbox_graylog.view_graylogsidecar"
+
+    def get(self, request):
+        from core.choices import JobStatusChoices
+        from core.models import Job
+
+        from .jobs import CoverageCheckJob
+
+        run = (
+            Job.objects.filter(
+                name=CoverageCheckJob.name, object_id__isnull=True, status=JobStatusChoices.STATUS_COMPLETED
+            )
+            .order_by("-completed")
+            .first()
+        )
+        data = run.data if run and isinstance(run.data, dict) else {}
+        f = {k: request.GET.get(k, "").strip() for k in ("role", "site", "kind", "sidecar", "q")}
+        tab = "unknown" if request.GET.get("tab") == "unknown" else "missing"
+
+        missing = data.get("missing") or []
+        roles = sorted({m.get("role") or "" for m in missing} - {""})
+        sites = sorted({m.get("site") or "" for m in missing} - {""})
+        q = f["q"].lower()
+        rows = [
+            m
+            for m in missing
+            if (not f["role"] or m.get("role") == f["role"])
+            and (not f["site"] or m.get("site") == f["site"])
+            and (not f["kind"] or m.get("kind") == f["kind"])
+            and (not f["sidecar"] or (m.get("sidecar") or "none").startswith(f["sidecar"]))
+            and (not q or q in (m.get("name") or "").lower() or q in (m.get("primary_ip") or ""))
+        ]
+        unknown = [u for u in data.get("unknown_sources") or [] if not q or q in u["source"].lower()]
+        return render(
+            request,
+            "netbox_graylog/coverage.html",
+            {
+                "run": run,
+                "summary": data.get("summary") or {},
+                "tab": tab,
+                "rows": rows,
+                "unknown": unknown,
+                "filters": f,
+                "roles": roles,
+                "sites": sites,
+                "sidecar_choices": ("none", "running", "failing", "inactive", "stopped", "unknown", "missing"),
+                "can_run": request.user.has_perm("netbox_graylog.configure_graylog"),
+            },
+        )

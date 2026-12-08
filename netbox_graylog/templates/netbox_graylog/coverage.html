@@ -1,0 +1,78 @@
+{% extends 'generic/_base.html' %}
+{% load helpers %}
+
+{% block title %}Graylog Coverage{% endblock %}
+
+{% block control-buttons %}
+{% if can_run %}
+<form method="post" action="{% url 'plugins:netbox_graylog:run_job' job='coverage' %}" class="d-inline">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-primary"><i class="mdi mdi-play"></i> Run check now</button>
+</form>
+{% endif %}
+<a href="{% url 'plugins:netbox_graylog:jobs' %}" class="btn btn-outline-secondary">Graylog Jobs</a>
+{% endblock control-buttons %}
+
+{% block content %}
+{% if not run %}
+<div class="alert alert-info">No coverage check has run yet.</div>
+{% else %}
+<div class="alert alert-secondary py-2">
+    Last check <a href="{{ run.get_absolute_url }}">#{{ run.pk }}</a> completed {{ run.completed|isodatetime }} ({{ run.completed|timesince }} ago)
+    &middot; {{ summary.checked }} checked
+    &middot; matched by name {{ summary.matched_by.name }}, suffix {{ summary.matched_by.suffix }}, IP {{ summary.matched_by.ip }}
+    &middot; {{ summary.excluded }} excluded &middot; {{ summary.skipped_no_ip }} without primary IP
+    &middot; Graylog: {{ summary.graylog_sources }} sources over {{ summary.lookback_hours }}h, {{ summary.graylog_remote_ips }} remote IPs
+    {% if summary.failed_chunks %}<div class="text-danger">Failed chunks: {{ summary.failed_chunks|join:", " }}</div>{% endif %}
+    {% if summary.group_limit_hit %}<div class="text-warning">Graylog group limit hit: results may be truncated.</div>{% endif %}
+</div>
+<div class="alert alert-light py-2 small">Check IPAM before adding a "missing" object: names can differ in case or suffix (e.g. aphlagw01 vs APHLagw01).</div>
+
+<ul class="nav nav-tabs mb-3">
+    <li class="nav-item"><a class="nav-link{% if tab == 'missing' %} active{% endif %}" href="?tab=missing">NetBox missing from Graylog <span class="badge text-bg-secondary">{{ summary.missing }}</span></a></li>
+    <li class="nav-item"><a class="nav-link{% if tab == 'unknown' %} active{% endif %}" href="?tab=unknown">Graylog sources not in NetBox <span class="badge text-bg-secondary">{{ summary.unknown_sources }}</span></a></li>
+</ul>
+
+<form method="get" class="row g-2 mb-3">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <div class="col-auto"><input type="text" name="q" value="{{ filters.q }}" class="form-control" placeholder="Search"></div>
+    {% if tab == 'missing' %}
+    <div class="col-auto"><select name="role" class="form-select"><option value="">Any role</option>{% for r in roles %}<option{% if r == filters.role %} selected{% endif %}>{{ r }}</option>{% endfor %}</select></div>
+    <div class="col-auto"><select name="site" class="form-select"><option value="">Any site</option>{% for s in sites %}<option{% if s == filters.site %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
+    <div class="col-auto"><select name="kind" class="form-select"><option value="">Devices + VMs</option><option value="device"{% if filters.kind == 'device' %} selected{% endif %}>Devices</option><option value="vm"{% if filters.kind == 'vm' %} selected{% endif %}>VMs</option></select></div>
+    <div class="col-auto"><select name="sidecar" class="form-select"><option value="">Any sidecar state</option>{% for s in sidecar_choices %}<option{% if s == filters.sidecar %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
+    {% endif %}
+    <div class="col-auto"><button type="submit" class="btn btn-primary">Filter</button> <a href="?tab={{ tab }}" class="btn btn-outline-secondary">Reset</a></div>
+</form>
+
+<div class="card">
+{% if tab == 'missing' %}
+    <table class="table table-hover">
+        <thead><tr><th>Name</th><th>Kind</th><th>Role</th><th>Site</th><th>Tenant</th><th>Primary IP</th><th>Sidecar</th></tr></thead>
+        {% for m in rows %}
+        <tr>
+            <td><a href="{% if m.kind == 'device' %}{% url 'dcim:device' pk=m.id %}{% else %}{% url 'virtualization:virtualmachine' pk=m.id %}{% endif %}">{{ m.name }}</a></td>
+            <td>{% if m.kind == 'device' %}Device{% else %}VM{% endif %}</td>
+            <td>{{ m.role|placeholder }}</td>
+            <td>{{ m.site|placeholder }}</td>
+            <td>{{ m.tenant|placeholder }}</td>
+            <td>{{ m.primary_ip|placeholder }}</td>
+            <td>{% if m.sidecar == 'none' %}<span class="text-muted">no sidecar</span>{% elif m.sidecar|slice:":7" == 'missing' %}<span class="badge text-bg-dark">{{ m.sidecar }}</span>{% else %}{% include 'netbox_graylog/inc/sidecar_status_badge.html' with status=m.sidecar %}{% endif %}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="text-muted">Nothing matches.</td></tr>
+        {% endfor %}
+    </table>
+{% else %}
+    <table class="table table-hover">
+        <thead><tr><th>Graylog source</th><th class="text-end">Messages</th></tr></thead>
+        {% for u in unknown %}
+        <tr><td><code>{{ u.source }}</code></td><td class="text-end">{{ u.messages }}</td></tr>
+        {% empty %}
+        <tr><td colspan="2" class="text-muted">Nothing matches.</td></tr>
+        {% endfor %}
+    </table>
+{% endif %}
+</div>
+{% endif %}
+{% endblock %}
