@@ -1,0 +1,14 @@
+{% extends 'generic/object_list.html' %}
+{% load helpers %}
+
+{% block content %}
+<div class="alert alert-info d-flex gap-2 py-2">
+    <i class="mdi mdi-information-outline"></i>
+    <div>
+        Sidecars are synced from Graylog{% if last_sync %}: last sync {{ last_sync.created|timesince }} ago, <a href="{{ last_sync.get_absolute_url }}">{{ last_sync.get_status_display|lower }}</a>{% endif %}.
+        A sidecar Graylog no longer lists stays here as <strong>missing</strong>.
+        <a href="{% url 'plugins:netbox_graylog:jobs' %}">Graylog Jobs</a>
+    </div>
+</div>
+{{ block.super }}
+{% endblock %}

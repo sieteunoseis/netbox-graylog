@@ -1,0 +1,60 @@
+{% extends 'generic/object.html' %}
+{% load helpers %}
+
+{% block extra_controls %}
+    {% if graylog_sidecars_url %}
+    <a href="{{ graylog_sidecars_url }}" target="_blank" rel="noopener" class="btn btn-outline-secondary">
+        <i class="mdi mdi-open-in-new"></i> Open in Graylog
+    </a>
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col col-12 col-xl-6">
+        <div class="card">
+            <h2 class="card-header">Graylog sidecar <span class="badge text-bg-secondary ms-1">from Graylog</span></h2>
+            <table class="table table-hover attr-table">
+                <tr><th scope="row">Name</th><td><code>{{ object.node_name }}</code></td></tr>
+                <tr><th scope="row">Status</th><td>{% badge object.get_status_display bg_color=object.get_status_color %}</td></tr>
+                <tr><th scope="row">Status message</th><td>{{ object.status_message|placeholder }}</td></tr>
+                <tr><th scope="row">NetBox object</th><td>{% if object.assigned_object %}{{ object.assigned_object|linkify }}{% else %}<span class="text-muted">unmatched</span>{% endif %}</td></tr>
+                <tr><th scope="row">Operating system</th><td>{{ object.operating_system|placeholder }}</td></tr>
+                <tr><th scope="row">IP address</th><td>{{ object.ip_address|placeholder }}</td></tr>
+                <tr><th scope="row">Sidecar version</th><td>{{ object.sidecar_version|placeholder }}</td></tr>
+                <tr><th scope="row">Node ID</th><td><code>{{ object.node_id }}</code></td></tr>
+            </table>
+        </div>
+        <div class="card">
+            <h2 class="card-header">Seen</h2>
+            <table class="table table-hover attr-table">
+                <tr><th scope="row">First seen</th><td>{{ object.first_seen|isodatetime|placeholder }}</td></tr>
+                <tr><th scope="row">Last seen by Graylog</th><td>{{ object.last_seen|isodatetime|placeholder }}</td></tr>
+                <tr><th scope="row">Missing since</th><td>{% if object.missing_since %}<span class="badge text-bg-dark">{{ object.missing_since|isodatetime }}</span>{% else %}{{ ''|placeholder }}{% endif %}</td></tr>
+                <tr><th scope="row">Last synced</th><td>{{ object.last_synced|isodatetime|placeholder }}</td></tr>
+            </table>
+        </div>
+        {% include 'inc/panels/tags.html' %}
+    </div>
+    <div class="col col-12 col-xl-6">
+        <div class="card">
+            <h2 class="card-header">Collectors <span class="badge text-bg-secondary ms-1">{{ object.collectors_running }}/{{ object.collectors|length }} running</span></h2>
+            {% if object.collectors %}
+            <table class="table table-hover">
+                <thead><tr><th>Collector</th><th>Configuration</th><th>Status</th><th>Message</th></tr></thead>
+                {% for c in object.collectors %}
+                <tr>
+                    <td>{{ c.name }}</td>
+                    <td>{{ c.configuration|placeholder }}</td>
+                    <td>{% include 'netbox_graylog/inc/sidecar_status_badge.html' with status=c.status %}</td>
+                    <td class="small">{{ c.message|placeholder }}</td>
+                </tr>
+                {% endfor %}
+            </table>
+            {% else %}
+            <div class="card-body text-muted">No collectors reported.</div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

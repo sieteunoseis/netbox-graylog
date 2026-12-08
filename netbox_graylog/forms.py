@@ -3,6 +3,12 @@ Forms for NetBox Graylog Plugin settings.
 """
 
 from django import forms
+from netbox.forms import NetBoxModelFilterSetForm
+from utilities.forms.fields import TagFilterField
+from utilities.forms.rendering import FieldSet
+
+from .choices import SidecarStatusChoices
+from .models import GraylogSidecar
 
 
 class GraylogSettingsForm(forms.Form):
@@ -96,3 +102,20 @@ class GraylogSettingsForm(forms.Form):
         initial=True,
         widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
     )
+
+
+class GraylogSidecarFilterForm(NetBoxModelFilterSetForm):
+    model = GraylogSidecar
+    fieldsets = (
+        FieldSet("q", "filter_id", "tag"),
+        FieldSet("status", "operating_system", "sidecar_version", "assigned", name="Sidecar"),
+    )
+    status = forms.MultipleChoiceField(choices=SidecarStatusChoices, required=False)
+    operating_system = forms.CharField(required=False, label="OS")
+    sidecar_version = forms.CharField(required=False, label="Version")
+    assigned = forms.NullBooleanField(
+        required=False,
+        label="Matched to NetBox",
+        widget=forms.Select(choices=[("", "---------"), ("true", "Yes"), ("false", "No")]),
+    )
+    tag = TagFilterField(model)

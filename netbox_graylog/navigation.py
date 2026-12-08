@@ -9,6 +9,26 @@ _menu = PluginMenu(
     label="Graylog",
     groups=(
         (
+            "Sidecars",
+            (
+                PluginMenuItem(
+                    link="plugins:netbox_graylog:graylogsidecar_list",
+                    link_text="Sidecars",
+                    permissions=["netbox_graylog.view_graylogsidecar"],
+                ),
+                PluginMenuItem(
+                    link="plugins:netbox_graylog:coverage",
+                    link_text="Coverage",
+                    permissions=["netbox_graylog.view_graylogsidecar"],
+                ),
+                PluginMenuItem(
+                    link="plugins:netbox_graylog:jobs",
+                    link_text="Graylog Jobs",
+                    permissions=["netbox_graylog.view_graylogsidecar"],
+                ),
+            ),
+        ),
+        (
             "Settings",
             (
                 PluginMenuItem(
