@@ -42,12 +42,27 @@ class GraylogConfig(PluginConfig):
         "search_field": "source",  # Field to search (source, gl2_remote_ip)
         "use_fqdn": True,  # Use FQDN for hostname matching
         "fallback_to_ip": True,  # Fall back to primary IP if hostname not found
+        # Sidecar sync (minutes; 0 = manual only). Set 0 on any second instance sharing the database.
+        "sidecar_sync_interval": 60,
+        "sync_user": "",  # username scheduled runs change-log as
+        # Coverage check: NetBox objects that should be logging to Graylog
+        "coverage_check_interval": 60,
+        "coverage_lookback_hours": 12,
+        "coverage_remote_ip_lookback_hours": 24,
+        "coverage_include_vms": True,
+        "coverage_require_primary_ip": True,
+        "coverage_status": "active",
+        "coverage_tenants": ["ohsu"],
+        "coverage_roles": [],
+        "coverage_tag": "",
+        "coverage_exclude_roles": ["Wireless Voice Badge", "Hypervisor", "Voice Gateway"],
+        "coverage_exclude_names": [],
     }
 
     def ready(self):
         """Register endpoint view if netbox_endpoints is available."""
         super().ready()
-        from . import widgets  # noqa: F401
+        from . import jobs, widgets  # noqa: F401
 
         self._register_endpoint_views()
 
