@@ -8,7 +8,7 @@ import logging
 
 from netbox.plugins import PluginConfig
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +23,7 @@ class GraylogConfig(PluginConfig):
     author = "Jeremy Worden"
     author_email = "jeremy.worden@gmail.com"
     base_url = "graylog"
-    min_version = "4.0.0"
+    min_version = "4.7.6"
     max_version = "5.99"
 
     # Required settings - plugin won't load without these

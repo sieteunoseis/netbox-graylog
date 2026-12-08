@@ -17,6 +17,11 @@ A NetBox plugin that displays recent Graylog logs in Device and VirtualMachine d
 - **Smart Search**: Searches by hostname first, falls back to primary IP if no results
 - **Caching**: Caches API responses to reduce load on Graylog
 - **Error Handling**: Graceful degradation when Graylog is unavailable
+- **Sidecar inventory**: Graylog managed sidecars synced into NetBox hourly, linked to their Device/VM; a sidecar Graylog stops listing stays recorded as **missing**
+- **Coverage check**: lists NetBox devices/VMs that sent nothing to Graylog, and Graylog sources NetBox doesn't know, with each server's sidecar state
+- **Graylog Jobs page**: schedule, last run, counts, errors and recent runs of both background jobs, with run-now buttons
+- **Sidecar panel and widget**: sidecar card on Device/VM pages; "Graylog Sidecars" dashboard widget with counts per status
+- **REST API**: read-only `/api/plugins/graylog/sidecars/`
 
 ## Screenshots
 
@@ -124,6 +129,8 @@ Optional `PLUGINS_CONFIG["netbox_graylog"]` keys that control where the plugin a
 4. Create a new token with at least these permissions:
    - `searches:relative`
    - `streams:read` (if filtering by stream)
+   - `sidecars:read` (sidecar sync; the "Sidecar Reader" role). Without it the sidecar sync job errors with "token lacks permission … sidecars:read"; the Logs tab is unaffected.
+   - `searches:absolute` (coverage check aggregations)
 
 ## Usage
 
@@ -141,6 +148,31 @@ The plugin searches for logs using this strategy:
 1. **Hostname search**: `source:{device.name}`
 2. **IP fallback** (if enabled and no results): `gl2_remote_ip:{primary_ip}`
 3. **Source IP fallback**: `source:{primary_ip}`
+
+## Sidecar Sync and Coverage Check
+
+Two NetBox background jobs run on the NetBox worker (`Graylog → Graylog Jobs` shows their status and has run-now buttons):
+
+- **Graylog sidecar sync** reads `/api/sidecars/all` and upserts one `GraylogSidecar` per node, matched to a Device or VM by name (lowercase, domain stripped) and then by primary IPv4. Sidecars Graylog no longer lists are kept and marked `missing`. Only meaningful changes are change-logged (create, status, assignment, version, missing/back); `last_seen` and collector messages are updated silently.
+- **Graylog coverage check** aggregates Graylog `source` and `gl2_remote_ip` values in 24-hour chunks and compares them with NetBox devices/VMs. Results are on `Graylog → Coverage`.
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `sidecar_sync_interval` | `60` | Minutes between sidecar syncs; `0` = manual only |
+| `sync_user` | `""` | Username scheduled runs are change-logged as (manual runs use whoever clicked) |
+| `coverage_check_interval` | `60` | Minutes between coverage checks; `0` = manual only |
+| `coverage_lookback_hours` | `12` | Window for Graylog `source` values |
+| `coverage_remote_ip_lookback_hours` | `24` | Window for `gl2_remote_ip` values; `0` = skip |
+| `coverage_include_vms` | `True` | Check virtual machines as well as devices |
+| `coverage_require_primary_ip` | `True` | Skip objects without a primary IP |
+| `coverage_status` | `"active"` | NetBox status to check |
+| `coverage_tenants` | `["ohsu"]` | Tenant slugs; empty = all |
+| `coverage_roles` | `[]` | Role slugs; empty = all |
+| `coverage_tag` | `""` | Only objects with this tag slug |
+| `coverage_exclude_roles` | `["Wireless Voice Badge", "Hypervisor", "Voice Gateway"]` | Role names never expected to log |
+| `coverage_exclude_names` | `[]` | Object names to skip |
+
+**Set both intervals to `0` on any second NetBox instance that shares the database**, so only one worker runs the scheduled jobs.
 
 ## Troubleshooting
 

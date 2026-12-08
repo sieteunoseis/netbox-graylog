@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-08
+
+### Added
+- Graylog sidecar inventory (`GraylogSidecar`): hourly "Graylog sidecar sync" job copies Graylog's managed sidecars into NetBox, matched to Devices/VMs; sidecars Graylog drops are kept and marked missing; only meaningful changes are change-logged
+- "Graylog coverage check" job: NetBox devices/VMs silent in Graylog and Graylog sources unknown to NetBox, with sidecar state (native port of the Windmill device diff)
+- Graylog Jobs page (schedule, last run, counts, errors, recent runs, run-now) and Coverage page
+- Sidecar list/detail pages, sidecar card on Device/VM pages, "Graylog Sidecars" dashboard widget
+- Read-only REST API `/api/plugins/graylog/sidecars/`
+- Settings `sidecar_sync_interval`, `sync_user` and `coverage_*`
+
+### Changed
+- `min_version` set to 4.7.6 (the NetBox version this release was tested on)
+
 ## [1.2.0] - 2026-11-17
 
 ### Added
