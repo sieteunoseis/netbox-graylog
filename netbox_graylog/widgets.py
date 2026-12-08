@@ -80,3 +80,47 @@ class GraylogSummaryWidget(DashboardWidget):
                 "graylog_url": client.config.get("graylog_external_url") or client.base_url,
             },
         )
+
+
+@register_widget
+class GraylogSidecarWidget(DashboardWidget):
+    """Dashboard widget with Graylog sidecar counts per status; failing and missing first."""
+
+    default_title = _("Graylog Sidecars")
+    description = _("Count of Graylog sidecars per status, from the sidecar sync.")
+    template_name = "netbox_graylog/widgets/graylog_sidecars.html"
+    width = 4
+    height = 3
+
+    ORDER = ("failing", "missing", "inactive", "stopped", "unknown", "running")
+
+    def render(self, request):
+        from django.db.models import Count
+        from django.urls import reverse
+
+        from .models import GraylogSidecar
+
+        if not request.user.has_perm("netbox_graylog.view_graylogsidecar"):
+            return render_to_string(self.template_name, {"error": "No permission to view Graylog sidecars."})
+        counts = {
+            r["status"]: r["n"] for r in GraylogSidecar.objects.order_by().values("status").annotate(n=Count("id"))
+        }
+        list_url = reverse("plugins:netbox_graylog:graylogsidecar_list")
+        rows = [
+            {
+                "status": s,
+                "count": counts.get(s, 0),
+                "url": f"{list_url}?status={s}",
+                "alert": s in ("failing", "missing"),
+            }
+            for s in self.ORDER
+        ]
+        return render_to_string(
+            self.template_name,
+            {
+                "rows": rows,
+                "total": sum(counts.values()),
+                "unmatched": GraylogSidecar.objects.filter(assigned_object_id__isnull=True).count(),
+                "list_url": list_url,
+            },
+        )

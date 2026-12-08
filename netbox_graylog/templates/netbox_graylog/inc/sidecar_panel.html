@@ -1,0 +1,16 @@
+{% load helpers %}
+{% for s in sidecars %}
+<div class="card">
+    <h2 class="card-header">
+        Graylog sidecar {% include 'netbox_graylog/inc/sidecar_status_badge.html' with status=s.status %}
+    </h2>
+    <table class="table table-hover attr-table">
+        <tr><th scope="row">Sidecar</th><td><a href="{{ s.get_absolute_url }}">{{ s.node_name }}</a></td></tr>
+        <tr><th scope="row">Version</th><td>{{ s.sidecar_version|placeholder }}</td></tr>
+        <tr><th scope="row">Collectors</th><td>{{ s.collectors_running }}/{{ s.collectors|length }} running</td></tr>
+        <tr><th scope="row">Last seen</th><td>{{ s.last_seen|isodatetime|placeholder }}</td></tr>
+        {% if s.missing_since %}<tr><th scope="row">Missing since</th><td><span class="badge text-bg-dark">{{ s.missing_since|isodatetime }}</span></td></tr>{% endif %}
+        {% if s.status_message and s.status != "running" %}<tr><th scope="row">Message</th><td class="small">{{ s.status_message }}</td></tr>{% endif %}
+    </table>
+</div>
+{% endfor %}

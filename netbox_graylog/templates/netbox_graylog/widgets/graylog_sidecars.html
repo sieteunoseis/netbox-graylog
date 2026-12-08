@@ -1,0 +1,17 @@
+{% if error %}
+<div class="text-muted small p-2">{{ error }}</div>
+{% elif not total %}
+<div class="text-muted small p-2">No sidecars synced yet. <a href="{% url 'plugins:netbox_graylog:jobs' %}">Graylog Jobs</a></div>
+{% else %}
+<table class="table table-sm table-hover mb-0">
+    {% for r in rows %}
+    <tr{% if r.alert and r.count %} class="table-danger"{% endif %}>
+        <td>{% include 'netbox_graylog/inc/sidecar_status_badge.html' with status=r.status %}</td>
+        <td class="text-end">{% if r.count %}<a href="{{ r.url }}" class="{% if r.alert %}fw-bold{% endif %}">{{ r.count }}</a>{% else %}<span class="text-muted">0</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+</table>
+<div class="small text-muted px-2 pt-1">
+    <a href="{{ list_url }}">{{ total }} sidecar{{ total|pluralize }}</a>{% if unmatched %} &middot; <a href="{{ list_url }}?assigned=false">{{ unmatched }} unmatched</a>{% endif %}
+</div>
+{% endif %}
